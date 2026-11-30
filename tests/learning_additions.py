@@ -77,6 +77,9 @@ def browser_checks(total):
   page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
   page.goto(url+'/#/assessments',wait_until='networkidle')
   expect(page.locator('.assessment-card')).to_have_count(9)
+  version=json.loads((ROOT/'package.json').read_text())['version']
+  expect(page.locator('.app-version')).to_have_text('v'+version)
+
   for task in micros:
    page.goto(url+'/#/lesson/'+task['lessonId'])
    card=page.locator(f'[data-micro-id="{task["id"]}"]')
@@ -116,21 +119,28 @@ def browser_checks(total):
    assert not page.locator('.contest-review').count()
    page.get_by_role('button',name=f'Начать работу · {assessment["minutes"]} минут',exact=True).click()
    expect(page.locator('.contest-clock')).to_contain_text('02:59' if assessment['minutes']==180 else '00:29')
+   help_panel=page.get_by_role('region',name='Помощь по задаче')
+   help_panel.get_by_text('Подсказки по шагам',exact=True).click()
+   expect(help_panel.get_by_text(assessment['tasks'][0]['exercise']['hints'][0],exact=True)).to_be_visible()
+   expect(page.get_by_text('Посмотреть решение',exact=True)).to_have_count(0)
    if assessment['id']=='week-1':
     page.get_by_role('button',name='Проверить',exact=True).click()
     expect(page.locator('.contest-feedback')).to_contain_text('Напиши хотя бы одну команду')
-    page.locator('.cm-content').fill('print(-999)')
+    page.get_by_role('textbox',name='Код Python',exact=True).fill('print(-999)')
     page.get_by_role('button',name='Проверить',exact=True).click()
     expect(page.locator('.contest-feedback')).to_contain_text('ответ пока не совпал',timeout=120000)
     expect(page.locator('.contest-score')).to_have_text('Зачтено: 0 из 2')
+    expect(page.get_by_text('Посмотреть решение',exact=True)).to_have_count(0)
    for i,item in enumerate(assessment['tasks']):
     task=item['exercise']
     page.locator('.contest-task-nav button').nth(i).click()
-    if not (assessment['id']=='week-1' and i==0):expect(page.locator('.cm-content')).to_have_text('')
-    page.locator('.cm-content').fill(task['solution'])
+    expect(page.get_by_text('Посмотреть решение',exact=True)).to_have_count(0)
+    if not (assessment['id']=='week-1' and i==0):expect(page.get_by_role('textbox',name='Код Python',exact=True)).to_have_value('')
+    page.get_by_role('textbox',name='Код Python',exact=True).fill(task['solution'])
     page.get_by_role('button',name='Проверить',exact=True).click()
     expect(page.locator('.contest-feedback')).to_contain_text('Все проверки пройдены',timeout=120000)
     assert not page.locator('.contest-review').count()
+    expect(help_panel.get_by_text('Посмотреть решение',exact=True)).to_be_visible()
    n=len(assessment['tasks'])
    expect(page.locator('.contest-score')).to_have_text(f'Зачтено: {n} из {n}')
    key='olymp-assessment-'+assessment['id']+'-v1'
@@ -146,7 +156,7 @@ def browser_checks(total):
    expect(page.get_by_role('heading',name='Разбор после работы',exact=True)).to_be_visible()
    expect(page.get_by_role('button',name='Проверить',exact=True)).to_be_disabled()
    page.get_by_text('Посмотреть решение',exact=True).click()
-   expect(page.locator('.contest-review')).to_contain_text(assessment['tasks'][-1]['exercise']['explanation'])
+   expect(help_panel.get_by_text(assessment['tasks'][-1]['exercise']['explanation'],exact=True)).to_be_visible()
    if assessment['id']=='week-1':
     with page.expect_download() as info:page.get_by_role('button',name='Скачать результат работы').click()
     download=info.value
@@ -157,7 +167,7 @@ def browser_checks(total):
     page.get_by_role('button',name='Заменить попытку',exact=True).click()
     expect(page.locator('.assessment-note')).to_contain_text('Повторная попытка')
     expect(page.locator('.contest-score')).to_have_text('Зачтено: 0 из 2')
-    expect(page.locator('.cm-content')).to_have_text('')
+    expect(page.get_by_role('textbox',name='Код Python',exact=True)).to_have_value('')
     page.reload()
     expect(page.locator('.assessment-note')).to_contain_text('Повторная попытка')
    print('PASS: real browser solutions, hidden review, reload and finish:',assessment['id'],flush=True)
@@ -168,6 +178,8 @@ def browser_checks(total):
   page.evaluate('''() => {let s=JSON.parse(localStorage.getItem('olymp-assessment-week-1-v1'));s.startedAt=Date.now()-31*60000;s.accepted={};s.finishedAt=null;localStorage.setItem('olymp-assessment-week-1-v1',JSON.stringify(s));}''')
   page.goto(url+'/#/assessment/week-1')
   expect(page.locator('.contest-clock')).to_have_text('Работа завершена')
+  expect(page.get_by_text('Посмотреть решение',exact=True)).to_have_count(0)
+  expect(page.get_by_text('Подсказки по шагам',exact=True)).to_be_visible()
   expect(page.get_by_role('button',name='Проверить',exact=True)).to_be_disabled()
   page.goto(url+'/#/assessments')
   expect(page.locator('.assessment-card').nth(0)).to_contain_text('Завершена')
@@ -186,9 +198,31 @@ def browser_checks(total):
    else:
     expect(mobile.get_by_role('heading',name='Новый итоговый вариант',exact=True)).to_be_visible()
     expect(mobile.locator('.contest-review')).to_be_visible()
-    expect(mobile.locator('.cm-content')).to_be_visible()
+    expect(mobile.get_by_role('textbox',name='Код Python',exact=True)).to_be_visible()
    assert mobile.evaluate('document.documentElement.scrollWidth <= innerWidth'),route
    mobile.screenshot(path=str(artifacts/(name+'.png')),full_page=True,animations='disabled')
+  touch_context=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+  touch=touch_context.new_page()
+  touch.goto(url+'/#/assessment/week-1')
+  touch.get_by_role('button',name='Начать работу · 30 минут',exact=True).tap()
+  touch.get_by_role('button',name='К редактору кода',exact=True).tap()
+  editor=touch.get_by_role('textbox',name='Код Python',exact=True)
+  expect(editor).to_be_focused()
+  touch.keyboard.insert_text('if True:')
+  touch.keyboard.press('Enter')
+  touch.keyboard.insert_text('print(3)')
+  expect(editor).to_have_value('if True:\n    print(3)')
+  touch.reload()
+  expect(editor).to_have_value('if True:\n    print(3)')
+  touch.get_by_role('button',name='Запустить',exact=True).tap()
+  expect(touch.locator('.contest-feedback')).to_have_text('3',timeout=120000)
+  expect(editor).to_be_editable()
+  touch.get_by_role('button',name='Завершить работу',exact=True).tap()
+  touch.get_by_role('button',name='Да, завершить',exact=True).tap()
+  expect(touch.get_by_text('Посмотреть решение',exact=True)).to_have_count(0)
+  expect(touch.get_by_text('Подсказки по шагам',exact=True)).to_be_visible()
+
+  touch_context.close()
   # Visiting a lesson in the mobile page legitimately changes lastExercise.
   learning_after_mobile=page.evaluate('localStorage.getItem("olymp-learning-v1")')
   # Corrupt new data must not discard existing course progress.

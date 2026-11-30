@@ -360,6 +360,12 @@ button {
   color: #111111;
   white-space: nowrap;
 }
+.app-version {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .topbar-right {
   display: flex;
   align-items: center;
@@ -3819,4 +3825,24 @@ button {
   .font-stages {
     padding: 16px;
   }
+}
+
+.lesson-finish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workspace-assignment,
+.assessment-code {
+  scroll-margin-top: 80px;
+}
+.contest-input textarea.assessment-code {
+  min-height: 260px;
+  font-size: 16px;
+  font-weight: 400;
+  tab-size: 4;
+}
+.assessment-code:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }

@@ -137,9 +137,10 @@ export function usePython() {
   return { execute, stop, status, version };
 }
 
-export function normalizeOutput(value: string) {
-  // Ignore only final line endings, not spaces or missing blank lines inside the answer.
-  return value.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+export function normalizeOutput(value: string, strictLines = false) {
+  // A final newline terminates the last line; a second one adds an empty line.
+  const lines = value.replace(/\r\n/g, "\n");
+  return strictLines ? lines.replace(/\n$/, "") : lines.replace(/\n+$/, "");
 }
 
 export function explainError(error: string) {

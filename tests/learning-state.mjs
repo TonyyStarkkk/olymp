@@ -46,6 +46,8 @@ assert.deepEqual(parseMicroProgress(null),{});
 console.log('PASS: nine isolated assessment saves, deadlines and legacy isolation; micro exercise answers, ordering, validation, and section placement');
 
 const expression = microExercises.find(x=>x.id==='sum-line');
+assert.ok(microComplete(expression,{answers:['(total + value)'],checked:true,revealed:false}));
+assert.ok(!microComplete(expression,{answers:['(total + value))'],checked:true,revealed:false}));
 assert.ok(microComplete(expression,{answers:[' total  + value '],checked:true,revealed:false}));
 assert.ok(!microComplete(expression,{answers:['to tal + value'],checked:true,revealed:false}));
 const trace = microExercises.find(x=>x.id==='value-change');

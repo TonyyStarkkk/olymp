@@ -28,6 +28,7 @@ def main():
   assert not page.evaluate('JSON.parse(localStorage.getItem("olymp-font-stages-v1") || "{}")').get('passed')
   for i,stage in enumerate(stages):
    panel.get_by_role('button',name=f'Этап {i+1}',exact=True).click()
+   if i: expect(page.locator('.test-success')).to_have_count(0)
    code=code_for(stage['digits']);page.locator('.cm-content').fill(code)
    if i==1:
     page.locator('.cm-content').fill(code_for(stage['digits'],broken='1'))
@@ -54,6 +55,11 @@ def main():
   page.reload()
   expect(panel.get_by_role('button',name='Этап 5 ✓',exact=True)).to_have_attribute('aria-pressed','true')
   assert len(page.evaluate('JSON.parse(localStorage.getItem("olymp-font-stages-v1")).passed'))==5
+  assert page.evaluate('JSON.parse(localStorage.getItem("olymp-font-stages-v1")).passed[0].code')==code_for(stages[0]['digits'])
+  page.locator('.cm-content').fill(code_for(stages[-1]['digits'])+'print()\n')
+  page.get_by_role('button',name='Проверить',exact=True).click()
+  expect(page.locator('.test-failure')).to_be_visible(timeout=30000)
+
   print('PASS: D stage subsets, correct failing digit, cumulative regression, draft/reload, code snapshots and full credit only for ten digits',flush=True)
   # Existing full credit remains visible when revisiting only a partial stage.
   expect(panel.locator('.font-complete-note')).to_contain_text('Полная D уже зачтена')

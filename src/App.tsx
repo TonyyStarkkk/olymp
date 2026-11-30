@@ -1,3 +1,4 @@
+import { version as appVersion } from "../package.json";
 import StudyPlan, { WeekRhythm } from "./StudyPlan";
 import FontStages, { useFontStages } from "./FontStages";
 import { fontStages } from "./font-stages";
@@ -308,6 +309,12 @@ export default function App() {
             </strong>
           </div>
           <div className="topbar-right">
+            <span
+              className="app-version"
+              aria-label={`Версия приложения ${appVersion}`}
+            >
+              v{appVersion}
+            </span>
             <span className="course-chip">
               <span />
               Курс на 8 недель
@@ -807,9 +814,24 @@ function LessonView({
     progress.quizzes[lesson.id] ? lesson.quiz.answer : null,
   );
   const exercise = lesson.exercises[exerciseIndex];
+  const python = usePython();
+  const assignment = useRef<HTMLDivElement>(null);
+  const jumpToAssignment = useRef(false);
+  useEffect(() => {
+    if (!jumpToAssignment.current) return;
+    jumpToAssignment.current = false;
+    assignment.current?.focus({ preventScroll: true });
+    assignment.current?.scrollIntoView({ block: "start" });
+  }, [exercise.id]);
   const completed = lessonComplete(progress, lesson.id);
   const nextLesson = nextCoreLesson(lesson);
   const coreDone = coreLessonComplete(progress, lesson);
+  const remaining = lesson.exercises.filter(
+    (task) =>
+      (lesson.id !== "review-olympiad" || !advancedExerciseIds.has(task.id)) &&
+      !progress.solved[task.id],
+  ).length;
+  const quizPending = !progress.quizzes[lesson.id];
   useEffect(() => {
     setProgress((old) =>
       old.lastExercise === exercise.id
@@ -817,7 +839,8 @@ function LessonView({
         : { ...old, lastExercise: exercise.id },
     );
   }, [exercise.id, setProgress]);
-  const selectExercise = (i: number) => {
+  const selectExercise = (i: number, jump = false) => {
+    jumpToAssignment.current = jump && i !== exerciseIndex;
     setExerciseIndex(i);
     setTab("practice");
   };
@@ -1085,6 +1108,8 @@ function LessonView({
             exercises={lesson.exercises}
             index={exerciseIndex}
             onSelect={selectExercise}
+            assignment={assignment}
+            python={python}
             progress={progress}
             setProgress={setProgress}
             notify={notify}
@@ -1139,16 +1164,27 @@ function LessonView({
               ? "Ты ответил на вопрос и решил все три задания. Можно двигаться дальше."
               : coreDone
                 ? "Основная часть занятия пройдена. Дополнительное задание можно оставить на потом."
-                : lesson.id === "review-olympiad"
-                  ? "Ответь на вопрос и реши первые две задачи. Третья — повышенная сложность."
-                  : "Ответь на вопрос во вкладке «Разобраться» и пройди проверку трёх заданий."}
+                : [
+                    remaining > 0 && `Задач осталось — ${remaining}.`,
+                    quizPending && "Ответь на вопрос во вкладке «Разобраться».",
+                    lesson.id === "review-olympiad" &&
+                      "Третья задача — по желанию.",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
           </p>
         </div>
         {lesson.id === "ready" ? (
-          <a className="button secondary" href="#/contest/final">
-            Перейти к генеральной репетиции
-            <Flag size={17} />
-          </a>
+          <div className="lesson-finish-actions">
+            <a className="button secondary" href="#/contest/final">
+              Перейти к генеральной репетиции
+              <Flag size={17} />
+            </a>
+            <a className="button secondary" href="#/assessment/new-final">
+              Решить новый итоговый вариант
+              <ArrowRight size={17} />
+            </a>
+          </div>
         ) : lesson.id === "tour-plan" ? (
           <a className="button secondary" href="#/contest">
             Перейти к тренировочному туру
@@ -1288,6 +1324,8 @@ function Workspace({
   exercises,
   index,
   onSelect,
+  assignment,
+  python,
   progress,
   setProgress,
   notify,
@@ -1295,7 +1333,9 @@ function Workspace({
   exercise: Exercise;
   exercises: Exercise[];
   index: number;
-  onSelect: (index: number) => void;
+  onSelect: (index: number, jump?: boolean) => void;
+  assignment: React.RefObject<HTMLDivElement | null>;
+  python: ReturnType<typeof usePython>;
   progress: Progress;
   setProgress: SetProgress;
   notify: (message: string) => void;
@@ -1310,7 +1350,7 @@ function Workspace({
   const [changed, setChanged] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const font = useFontStages(exercise.id === "font-3");
-  const { execute, stop, status, version } = usePython();
+  const { execute, stop, status, version } = python;
   const busy = status !== "idle";
   const mounted = useRef(true);
   useEffect(() => {
@@ -1365,7 +1405,8 @@ function Workspace({
       const failedIndex = results.findIndex(
         (result, i) =>
           result.error ||
-          normalizeOutput(result.output) !== normalizeOutput(tests[i].expected),
+          normalizeOutput(result.output, exercise.id === "font-3") !==
+            normalizeOutput(tests[i].expected, exercise.id === "font-3"),
       );
       const passed = failedIndex === -1 && results.length === tests.length;
       setFeedback({
@@ -1434,7 +1475,7 @@ function Workspace({
         ))}
         <span className="exercise-switch-title">{exercise.title}</span>
       </div>
-      <div className="workspace-assignment">
+      <div className="workspace-assignment" ref={assignment} tabIndex={-1}>
         <p>{exercise.prompt}</p>
         <button
           className="text-button"
@@ -1448,12 +1489,29 @@ function Workspace({
       {exercise.id === "font-3" && (
         <FontStages
           alreadySolved={Boolean(progress.solved[exercise.id])}
-          {...font}
+          state={font.state}
+          warning={font.warning}
+          select={(stage) => {
+            if (stage !== font.state.selected) setFeedback(null);
+            font.select(stage);
+          }}
           busy={busy}
           code={code}
           onCheck={(stage) => void run("check", stage)}
         />
       )}
+      {exercise.id === "font-3" &&
+        progress.solved["font-2"] &&
+        progress.drafts["font-2"] &&
+        code === exercise.starter && (
+          <button
+            className="button secondary"
+            disabled={busy}
+            onClick={() => updateCode(progress.drafts["font-2"])}
+          >
+            Перенести черновик для цифр 1 и 9
+          </button>
+        )}
       <div className="editor-file">
         <span>
           <Code2 size={13} />
@@ -1591,14 +1649,16 @@ function Workspace({
                     ? progress.solved[exercise.id]
                       ? "Этап повторён. Полная D была зачтена ранее; её результат сохраняется."
                       : "Этап сохранён. Полная D ещё не зачтена: добавляй следующие цифры, когда будешь готов."
-                    : progress.solved[exercise.id]?.helped
-                      ? "Решено с помощью подсказок. Попробуй следующую задачу самостоятельно."
-                      : "Решено самостоятельно. Ещё один шаг вперёд."}
+                    : exercise.id === "variables-1"
+                      ? "Вывод совпал. Проверь, что твой код складывает две переменные. Их работу дополнительно проверяет вопрос урока."
+                      : progress.solved[exercise.id]?.helped
+                        ? "Решено с помощью подсказок. Попробуй следующую задачу самостоятельно."
+                        : "Решено самостоятельно. Ещё один шаг вперёд."}
                 </small>
                 {index < exercises.length - 1 && (
                   <button
                     className="text-button"
-                    onClick={() => onSelect(index + 1)}
+                    onClick={() => onSelect(index + 1, true)}
                   >
                     Следующее задание
                     <ArrowRight size={15} />

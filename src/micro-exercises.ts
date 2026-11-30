@@ -674,7 +674,20 @@ export type MicroAttempt = {
   revealed: boolean;
 };
 export type MicroProgress = Record<string, MicroAttempt>;
-const normal = (value: string) => value.trim().replace(/\s*\+\s*/g, "+");
+const normal = (value: string) => {
+  const trimmed = value.trim();
+  // Allow redundant outer parentheses around the two operands and their sum.
+  if (/^\(*\s*(?:total|value)\s*\+\s*(?:total|value)\s*\)*$/.test(trimmed)) {
+    const open = trimmed.match(/^\(*/)?.[0].length;
+    const close = trimmed.match(/\)*$/)?.[0].length;
+    if (open === close)
+      return trimmed
+        .slice(open, trimmed.length - (close ?? 0))
+        .trim()
+        .replace(/\s*\+\s*/g, "+");
+  }
+  return trimmed;
+};
 export function microMatches(task: MicroExercise, answers: string[]) {
   return task.kind === "fill"
     ? task.fields.map((field, i) =>

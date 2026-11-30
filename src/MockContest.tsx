@@ -67,6 +67,7 @@ export default function MockContest({
   const { execute, stop, status } = usePython();
   const busy = status !== "idle";
   const mounted = useRef(true);
+  const codeField = useRef<HTMLTextAreaElement>(null);
   const current = useRef(attempt);
   current.current = attempt;
   const deadline = attempt ? attempt.startedAt + duration : 0;
@@ -75,6 +76,24 @@ export default function MockContest({
   );
   const task = contestTasks[attempt?.selected ?? 0];
   const exercise = task.exercise;
+  const accepted = attempt?.accepted[exercise.id];
+  const hints = (
+    <details key={`hints-${exercise.id}`}>
+      <summary>Подсказки по шагам</summary>
+      <ol>
+        {exercise.hints.map((hint) => (
+          <li key={hint}>{hint}</li>
+        ))}
+      </ol>
+    </details>
+  );
+  const solution = (
+    <details key={`solution-${exercise.id}`}>
+      <summary>Посмотреть решение</summary>
+      {assessment && <p>{exercise.explanation}</p>}
+      <pre className="code-example">{exercise.solution}</pre>
+    </details>
+  );
   const code = attempt?.drafts[exercise.id] ?? exercise.starter;
   const input = attempt?.inputs[exercise.id] ?? exercise.sample.input;
   useEffect(() => {
@@ -111,6 +130,17 @@ export default function MockContest({
       old ? { ...old, [field]: { ...old[field], [exercise.id]: value } } : old,
     );
     setFeedback("");
+  };
+  const insertCode = (text: string) => {
+    const field = codeField.current;
+    if (!field || field.readOnly) return;
+    const start = field.selectionStart;
+    const end = field.selectionEnd;
+    update("drafts", code.slice(0, start) + text + code.slice(end));
+    field.focus();
+    requestAnimationFrame(() =>
+      field.setSelectionRange(start + text.length, start + text.length),
+    );
   };
   const begin = () => {
     stop();
@@ -196,8 +226,11 @@ export default function MockContest({
       (result, index) =>
         result.error ||
         (check &&
-          normalizeOutput(result.output) !==
-            normalizeOutput(exercise.tests[index]?.expected ?? "")),
+          normalizeOutput(result.output, exercise.id === "font-3") !==
+            normalizeOutput(
+              exercise.tests[index]?.expected ?? "",
+              exercise.id === "font-3",
+            )),
     );
     if (!check) {
       const result = results[0];
@@ -263,14 +296,14 @@ export default function MockContest({
       <p className="lead">
         {assessment
           ? attempt?.reviewed
-            ? "Повторение варианта после разбора. Попробуй восстановить решения самостоятельно."
+            ? "Повторение знакомого варианта. Попробуй решить задачи самостоятельно."
             : `${contestTasks.length === 2 ? "Две новые задачи" : "Шесть новых задач"} на изученные приёмы. Выбери способ решения самостоятельно.`
           : "Задачи A–E из основного маршрута и дополнительная F. Проверь, что можешь решить самостоятельно."}
       </p>
       {assessment && attempt?.reviewed && (
         <p className="assessment-note">
-          Повторная попытка: эти задачи уже открывались для разбора. Результат
-          показывает тренировку на знакомом варианте.
+          Повторная попытка: этот вариант уже открывался. Результат показывает
+          тренировку на знакомом варианте.
         </p>
       )}
       {warning && (
@@ -283,12 +316,14 @@ export default function MockContest({
           <h2>Перед стартом</h2>
           <p>
             Отведи {minutes} минут. Таймер продолжит идти, если уйти со страницы
-            или закрыть браузер. Подсказки и разборы откроются после завершения;
-            во время тура не подглядывай в уроки.
+            или закрыть браузер.{" "}
+            {assessment
+              ? "Подсказки доступны во время работы. Решение задачи открывается после её зачёта."
+              : "Подсказки и разборы откроются после завершения тура. Во время тура работай самостоятельно."}
           </p>
           <p>
             {assessment
-              ? "Редакторы пустые. Условия не называют способ решения. Можно запускать код и проверять его сколько нужно; разборы доступны только после завершения всей работы. Повторная попытка после разбора уже считается тренировкой на знакомых задачах. "
+              ? "Редакторы пустые. Запускай код и проверяй его столько раз, сколько нужно. Повторная попытка считается тренировкой на знакомых задачах. "
               : isFinal
                 ? "Редакторы пустые: ввод и решение напиши самостоятельно. Рисунки, схема клавиатуры и справочник слов доступны в условиях. Первый тур сохраняется отдельно. "
                 : "В шаблонах оставлены ввод и справочные данные. "}
@@ -319,6 +354,15 @@ export default function MockContest({
             <span className="contest-score">
               Зачтено: {score} из {contestTasks.length}
             </span>
+            {assessment && !finished && (
+              <button
+                className="button secondary"
+                disabled={busy}
+                onClick={() => codeField.current?.focus()}
+              >
+                К редактору кода
+              </button>
+            )}
             <button className="button secondary" onClick={download}>
               {assessment
                 ? "Скачать результат работы"
@@ -344,7 +388,9 @@ export default function MockContest({
             >
               <p>
                 {confirm === "finish"
-                  ? "Завершить раньше? Отправки закроются, откроются разборы."
+                  ? assessment
+                    ? "Завершить раньше? Отправки закроются. Решения будут доступны только для зачтённых задач."
+                    : "Завершить раньше? Отправки закроются, откроются разборы."
                   : "Новая попытка заменит этот тур и его черновики. Сначала скачай результат, если хочешь сохранить его."}
               </p>
               <button
@@ -368,12 +414,12 @@ export default function MockContest({
               </h2>
               <p>
                 Сохранены решения, принятые до окончания времени. Выбери задачу
-                ниже, сравни код с разбором и запиши причину затруднения:
-                условие, алгоритм, ошибка в коде или нехватка времени.
+                ниже и запиши, где возникла трудность.
+                {assessment && " Разбор доступен для каждой зачтённой задачи."}
               </p>
               <p>
                 {assessment
-                  ? "Последние черновики доступны для просмотра. После разбора можно начать новую попытку; она будет тренировкой на знакомых задачах. Перед заменой скачай результат. Ссылка под разбором ведёт к теме для повторения."
+                  ? "Последние черновики доступны для просмотра. Можно начать новую попытку. Перед заменой скачай результат, если хочешь его сохранить."
                   : "Последние черновики доступны для просмотра. Исправлять решения после тура можно в уроках."}
               </p>
             </section>
@@ -461,14 +507,77 @@ export default function MockContest({
                 последующих изменений черновика.
               </p>
             )}
-            <Suspense fallback={<p>Загрузка редактора…</p>}>
-              <CodeEditor
-                key={exercise.id}
-                code={code}
-                editable={!finished && !busy}
-                onChange={(value) => update("drafts", value)}
-              />
-            </Suspense>
+            {assessment ? (
+              <>
+                <p id="assessment-editor-help">
+                  {finished
+                    ? "Работа завершена. Чтобы снова писать и проверять код, нажми «Новая попытка»."
+                    : busy
+                      ? "Редактор снова будет доступен после проверки. Запуск можно остановить."
+                      : "Пиши программу в поле «Код Python». Для блока используй четыре пробела или кнопку «Добавить отступ»."}
+                </p>
+                <label className="contest-input">
+                  Код Python
+                  <textarea
+                    key={exercise.id}
+                    ref={codeField}
+                    className="assessment-code"
+                    value={code}
+                    readOnly={finished || busy}
+                    aria-describedby="assessment-editor-help"
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    autoComplete="off"
+                    wrap="off"
+                    onChange={(event) => update("drafts", event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "Enter" ||
+                        event.nativeEvent.isComposing ||
+                        finished ||
+                        busy
+                      )
+                        return;
+                      const before =
+                        code
+                          .slice(0, event.currentTarget.selectionStart)
+                          .split("\n")
+                          .at(-1) ?? "";
+                      const indentation = before.match(/^ */)?.[0] ?? "";
+                      if (!indentation && !before.trimEnd().endsWith(":"))
+                        return;
+                      event.preventDefault();
+                      insertCode(
+                        "\n" +
+                          indentation +
+                          (before.trimEnd().endsWith(":") ? "    " : ""),
+                      );
+                    }}
+                  />
+                </label>
+                {!finished && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={busy}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => insertCode("    ")}
+                  >
+                    Добавить отступ
+                  </button>
+                )}
+              </>
+            ) : (
+              <Suspense fallback={<p>Загрузка редактора…</p>}>
+                <CodeEditor
+                  key={exercise.id}
+                  code={code}
+                  editable={!finished && !busy}
+                  onChange={(value) => update("drafts", value)}
+                />
+              </Suspense>
+            )}
             <label className="contest-input">
               Входные данные
               <textarea
@@ -509,6 +618,19 @@ export default function MockContest({
               </pre>
             </div>
           </section>
+          {assessment && (
+            <section
+              className="contest-workspace"
+              aria-label="Помощь по задаче"
+            >
+              {hints}
+              {accepted ? (
+                solution
+              ) : (
+                <p>Решение откроется после зачёта задачи.</p>
+              )}
+            </section>
+          )}
           {finished && (
             <section className="contest-review">
               <h2>
@@ -584,19 +706,13 @@ export default function MockContest({
                   план повторения, а не дополнительная отметка.
                 </p>
               </div>
-              <p>{exercise.explanation}</p>
-              <details>
-                <summary>Подсказки по шагам</summary>
-                <ol>
-                  {exercise.hints.map((hint) => (
-                    <li key={hint}>{hint}</li>
-                  ))}
-                </ol>
-              </details>
-              <details>
-                <summary>Посмотреть решение</summary>
-                <pre className="code-example">{exercise.solution}</pre>
-              </details>
+              {!assessment && (
+                <>
+                  <p>{exercise.explanation}</p>
+                  {hints}
+                  {solution}
+                </>
+              )}
               {attempt.accepted[exercise.id] && (
                 <details>
                   <summary>Моё принятое решение</summary>

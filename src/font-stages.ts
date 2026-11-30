@@ -59,6 +59,7 @@ export function acceptFontStage(
   const passed = { ...state.passed };
   // Each stage checks all earlier digits, so success confirms its predecessors too.
   for (let i = 0; i <= stage; i++)
-    passed[i] = { code, at: new Date().toISOString() };
+    if (i === stage || !passed[i])
+      passed[i] = { code, at: new Date().toISOString() };
   return { ...state, passed };
 }
